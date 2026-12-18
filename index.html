@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Football score overlay</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #14181f;
+    --panel: #1d232d;
+    --line: #2a323f;
+    --text: #f4f6f8;
+    --muted: #8d98a8;
+    --live: #ff4d4d;
+    --accent: #ffd23f;
+    --tc: #ffd23f;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: transparent; overflow: hidden; }
+  body {
+    font-family: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+    color: var(--text);
+    padding: 16px;
+  }
+  .wrap { position: relative; width: 520px; }
+
+  /* scoreboard */
+  .board {
+    display: flex;
+    background: var(--bg);
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 6px 20px rgba(0,0,0,.45);
+  }
+  .board.flash { animation: glow 1.6s ease-out; }
+  .board.shake { animation: shake .5s ease-out; }
+  @keyframes glow {
+    0%, 30% { box-shadow: 0 0 0 3px var(--tc), 0 0 34px 8px var(--tc); }
+    100% { box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+  }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    40% { transform: translateX(5px); }
+    60% { transform: translateX(-3px); }
+    80% { transform: translateX(2px); }
+  }
+  .teams { display: flex; flex-direction: column; flex: 1; }
+  .team { display: flex; align-items: center; gap: 10px; padding: 8px 14px; height: 46px; position: relative; }
+  .team + .team { border-top: 1px solid var(--line); }
+  .team::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--c, #444); }
+  .team img { width: 30px; height: 30px; object-fit: contain; }
+  .name { flex: 1; font-size: 28px; font-weight: 700; letter-spacing: .5px; padding-left: 4px; }
+  .poss { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); opacity: 0; transition: opacity .3s; }
+  .poss.on { opacity: 1; }
+  .score { font-size: 36px; font-weight: 800; min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+  .score.pop { animation: pop .7s ease-out; }
+  @keyframes pop {
+    0% { transform: scale(1.7); color: var(--accent); }
+    100% { transform: scale(1); }
+  }
+  .info { width: 110px; background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px; text-align: center; }
+  .clock { font-size: 28px; font-weight: 700; line-height: 1; }
+  .status { font-size: 16px; color: var(--muted); margin-top: 4px; }
+  .info.live .status { color: var(--live); font-weight: 700; }
+
+  /* down and distance */
+  .sit { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; padding: 6px 14px; background: var(--bg); border-radius: 6px; font-size: 22px; font-weight: 700; }
+  .sit .loc { color: var(--muted); }
+  .sit.red { background: #4a1418; }
+  .sit.red .dd { color: #ff8a8a; }
+  .sit .dd.bump { animation: bump .5s ease-out; }
+  @keyframes bump { 0% { transform: scale(1.25); color: var(--accent); } 100% { transform: scale(1); } }
+
+  /* field strip */
+  .field { position: relative; height: 26px; margin-top: 4px; border-radius: 6px; overflow: hidden; background: #1c5a35; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+  .ez { position: absolute; top: 0; bottom: 0; width: 6%; background: var(--c, #444); color: #fff; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .ez.a { left: 0; } .ez.h { right: 0; }
+  .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.22); }
+  .tick.mid { background: rgba(255,255,255,.5); }
+  .gain { position: absolute; top: 0; bottom: 0; background: rgba(255,210,63,.3); transition: left .9s ease, width .9s ease; }
+  .ltg { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--accent); transition: left .9s ease; }
+  .field.fd .ltg { animation: blink .8s steps(2) 3; }
+  @keyframes blink { 50% { background: #fff; box-shadow: 0 0 12px 3px #fff; } }
+  .ball { position: absolute; top: 50%; width: 16px; height: 10px; margin: -5px 0 0 -8px; background: #8a4b1f; border-radius: 50%; border: 1px solid #3a1d08; transition: left .9s ease; }
+  .ball::after { content: ""; position: absolute; left: 50%; top: 1px; bottom: 1px; width: 2px; margin-left: -1px; background: #fff; }
+  .field.rz { box-shadow: 0 0 0 2px #ff4d4d, 0 4px 14px rgba(0,0,0,.35); }
+
+  /* last play */
+  .play { margin-top: 4px; padding: 7px 14px; background: var(--panel); border-radius: 6px; font-size: 19px; color: #cfd6e0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .play.swap { animation: swap .45s ease-out; }
+  @keyframes swap { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  .hide { display: none !important; }
+  .msg { padding: 14px 18px; font-size: 22px; color: var(--muted); }
+
+  /* event banner, covers the scoreboard */
+  .banner {
+    position: absolute; top: 0; left: 0; width: 100%; height: 94px;
+    display: flex; align-items: center; gap: 16px; padding: 0 18px;
+    border-radius: 6px; background: var(--bc, #222); color: var(--bt, #fff);
+    clip-path: inset(0 100% 0 0); pointer-events: none;
+  }
+  .banner.in { animation: wipeIn .4s cubic-bezier(.2,.8,.2,1) forwards; }
+  .banner.out { animation: wipeOut .4s ease-in forwards; }
+  @keyframes wipeIn { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes wipeOut { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
+  .bTeam { min-width: 64px; height: 56px; padding: 0 10px; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.28); border-radius: 6px; font-size: 30px; font-weight: 800; }
+  .bTeam img { width: 44px; height: 44px; object-fit: contain; }
+  .bBody { min-width: 0; }
+  .bMain { font-size: 54px; font-weight: 800; letter-spacing: 1px; line-height: 1; white-space: nowrap; }
+  .banner.in .bMain { animation: slam .55s cubic-bezier(.2,1.4,.4,1) .15s both; }
+  @keyframes slam { from { transform: scale(1.6); opacity: 0; } to { transform: none; opacity: 1; } }
+  .bSub { margin-top: 4px; font-size: 19px; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px; }
+  .banner.small .bMain { font-size: 42px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="board" id="board">
+    <div class="teams">
+      <div class="team" id="tAway"><img class="hide" alt=""><div class="name"></div><div class="poss"></div><div class="score">0</div></div>
+      <div class="team" id="tHome"><img class="hide" alt=""><div class="name"></div><div class="poss"></div><div class="score">0</div></div>
+    </div>
+    <div class="info" id="info"><div class="clock" id="clock"></div><div class="status" id="status"></div></div>
+  </div>
+
+  <div class="sit hide" id="sit"><div class="dd" id="dd"></div><div class="loc" id="loc"></div></div>
+
+  <div class="field hide" id="field">
+    <div class="ez a" id="ezA"></div><div class="ez h" id="ezH"></div>
+    <div class="gain" id="gain"></div><div class="ltg" id="ltg"></div><div class="ball" id="ball"></div>
+  </div>
+
+  <div class="play hide" id="play"></div>
+
+  <div class="banner" id="banner">
+    <div class="bTeam" id="bTeam"></div>
+    <div class="bBody"><div class="bMain" id="bMain"></div><div class="bSub" id="bSub"></div></div>
+  </div>
+</div>
+
+<script>
+/* ---------- SETTINGS (set in the OBS URL) ----------
+   ?league=nfl&team=KC          real game, NFL
+   ?league=college-football&team=TEX
+   ?demo=1                      fake game that plays through every animation
+   No team = first live game on the board.
+*/
+const params = new URLSearchParams(location.search);
+const LEAGUE = params.get("league") || "nfl";
+const TEAM   = (params.get("team") || "").toUpperCase();
+const DEMO   = params.get("demo") === "1";
+const API = `https://site.api.espn.com/apis/site/v2/sports/football/${LEAGUE}/scoreboard`;
+
+const $ = id => document.getElementById(id);
+let prev = null;
+let bannerTimer = null;
+
+if (DEMO) document.body.style.background =
+  "repeating-conic-gradient(#3a4150 0% 25%, #2b303b 0% 50%) 50% / 28px 28px";
+
+/* ---------- helpers ---------- */
+function textOn(hex) {
+  const n = parseInt(hex.replace("#", ""), 16);
+  const r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#111" : "#fff";
+}
+
+/* turn ESPN data into one simple shape the overlay uses */
+function normalize(game) {
+  const comp = game.competitions[0], st = game.status, sit = comp.situation || {};
+  const mk = c => ({ id: c.team.id, abbr: c.team.abbreviation, logo: c.team.logo || "",
+    color: "#" + (c.team.color || "444444"), score: +c.score || 0 });
+  const away = comp.competitors.find(c => c.homeAway === "away");
+  const home = comp.competitors.find(c => c.homeAway === "home");
+  return {
+    away: mk(away), home: mk(home),
+    state: st.type.state, name: st.type.name, period: st.period, clock: st.displayClock, date: game.date,
+    possId: sit.possession ? String(sit.possession) : null,
+    ddText: sit.shortDownDistanceText || "", down: sit.down || 0, dist: sit.distance || 0,
+    posText: sit.possessionText || "", red: !!sit.isRedZone,
+    play: sit.lastPlay ? { id: sit.lastPlay.id || sit.lastPlay.text, text: sit.lastPlay.text || "" } : null
+  };
+}
+
+/* ---------- demo script ---------- */
+const A = { id: "2", abbr: "BUF", logo: "", color: "#00338D" };
+const H = { id: "1", abbr: "KC",  logo: "", color: "#E31837" };
+const DEMO_STEPS = [
+  { a:17,h:21,c:"8:42",p:"1",dd:"1st & 10",d:1,y:10,pos:"KC 25", t:"Kickoff returned by M.Hardman to the KC 25" },
+  { a:17,h:21,c:"8:11",p:"1",dd:"2nd & 2", d:2,y:2, pos:"KC 33", t:"P.Mahomes pass short right to T.Kelce for 8 yards" },
+  { a:17,h:21,c:"7:35",p:"1",dd:"1st & 10",d:1,y:10,pos:"KC 40", t:"I.Pacheco run left for 7 yards, first down" },
+  { a:17,h:21,c:"6:58",p:"1",dd:"2nd & 17",d:2,y:17,pos:"KC 33", t:"P.Mahomes sacked by G.Rousseau for -7 yards" },
+  { a:17,h:21,c:"6:20",p:"1",dd:"3rd & 5", d:3,y:5, pos:"KC 45", t:"P.Mahomes pass short to R.Rice for 12 yards" },
+  { a:17,h:21,c:"5:44",p:"1",dd:"1st & 10",d:1,y:10,pos:"BUF 18",red:true,t:"P.Mahomes pass deep right to X.Worthy for 37 yards" },
+  { a:17,h:21,c:"5:10",p:"1",dd:"1st & Goal",d:1,y:3,pos:"BUF 3",red:true,t:"I.Pacheco run for 15 yards" },
+  { a:17,h:28,c:"4:52",p:"1",dd:"",d:0,y:0,pos:"",t:"I.Pacheco 3 yard run. H.Butker extra point is good" },
+  { a:17,h:28,c:"4:52",p:"2",dd:"1st & 10",d:1,y:10,pos:"BUF 25",t:"H.Butker kicks off, touchback" },
+  { a:17,h:28,c:"4:20",p:"1",dd:"1st & 10",d:1,y:10,pos:"BUF 41",t:"J.Allen pass intended for S.Diggs intercepted by T.Bryant at BUF 41" },
+  { a:17,h:28,c:"3:47",p:"1",dd:"1st & 15",d:1,y:15,pos:"BUF 46",t:"PENALTY on KC, False Start, 5 yards" },
+  { a:17,h:31,c:"2:58",q:4,p:"1",dd:"",d:0,y:0,pos:"",t:"H.Butker 47 yard field goal is GOOD" },
+  { a:17,h:31,c:"0:00",q:4,p:"2",dd:"",d:0,y:0,pos:"",t:"Game over", post:true }
+].map((o, i) => ({
+  away: { ...A, score: o.a }, home: { ...H, score: o.h },
+  state: o.post ? "post" : "in", name: "STATUS_IN_PROGRESS", period: o.q || 3, clock: o.c, date: new Date().toISOString(),
+  possId: o.p, ddText: o.dd, down: o.d, dist: o.y, posText: o.pos, red: !!o.red,
+  play: { id: "demo" + i, text: o.t }
+}));
+let demoIdx = 0;
+
+/* ---------- event detection ---------- */
+function detectEvent(p, c) {
+  if (!p) return null;
+  const teamById = id => (c.away.id === id ? c.away : c.home.id === id ? c.home : null);
+  const playText = (c.play && (!p.play || p.play.id !== c.play.id)) ? c.play.text : "";
+
+  for (const side of ["away", "home"]) {
+    const d = c[side].score - p[side].score;
+    if (d >= 6) return { type: "TOUCHDOWN", team: c[side], sub: playText, dur: 5200 };
+    if (d === 3) return { type: "FIELD GOAL", team: c[side], sub: playText, dur: 3600 };
+    if (d === 2) return { type: /safety/i.test(playText) ? "SAFETY" : "2 POINTS", team: c[side], sub: playText, dur: 3200 };
+  }
+  if (p.state !== "post" && c.state === "post") return { type: "FINAL", team: null, sub: `${c.away.abbr} ${c.away.score}, ${c.home.abbr} ${c.home.score}`, dur: 5000 };
+
+  const off = teamById(c.possId);
+  if (/intercept/i.test(playText)) return { type: "INTERCEPTION", team: off, sub: playText, dur: 3600, shake: true };
+  if (/fumble/i.test(playText))    return { type: "FUMBLE", team: off, sub: playText, dur: 3200, shake: true };
+  if (/turnover on downs/i.test(playText)) return { type: "TURNOVER ON DOWNS", team: off, sub: playText, dur: 3200, small: true, shake: true };
+  if (/\bsack/i.test(playText))    return { type: "SACK", team: null, sub: playText, dur: 2600, shake: true, color: "#2d3340" };
+  if (/penalty|false start|offside|flag/i.test(playText)) return { type: "FLAG", team: null, sub: playText, dur: 2600, color: "#ffd23f", textColor: "#111" };
+  if (c.red && !p.red && c.possId) return { type: "RED ZONE", team: off, sub: c.posText, dur: 2600, color: "#b3141c" };
+  if ((c.down === 1 && p.down >= 2 && c.possId === p.possId) || /first down/i.test(playText))
+    return { type: "FIRST DOWN", team: off, sub: playText, dur: 2000, small: true, color: "#1f6f3f", firstDown: true };
+  return null;
+}
+
+/* ---------- banner ---------- */
+function showBanner(ev) {
+  const b = $("banner");
+  clearTimeout(bannerTimer);
+  b.className = "banner";
+  void b.offsetWidth;
+  const color = ev.color || (ev.team ? ev.team.color : "#222");
+  b.style.setProperty("--bc", color);
+  b.style.setProperty("--bt", ev.textColor || textOn(color));
+  $("bTeam").innerHTML = ev.team ? (ev.team.logo ? `<img src="${ev.team.logo}" alt="">` : ev.team.abbr) : "";
+  $("bTeam").classList.toggle("hide", !ev.team);
+  $("bMain").textContent = ev.type;
+  $("bSub").textContent = ev.sub || "";
+  b.classList.toggle("small", !!ev.small);
+  b.classList.add("in");
+  bannerTimer = setTimeout(() => {
+    b.classList.remove("in"); b.classList.add("out");
+    setTimeout(() => (b.className = "banner"), 450);
+  }, ev.dur);
+
+  const board = $("board");
+  board.classList.remove("flash", "shake"); void board.offsetWidth;
+  board.style.setProperty("--tc", ev.team ? ev.team.color : "#ffd23f");
+  if (ev.type === "TOUCHDOWN" || ev.type === "FIELD GOAL") board.classList.add("flash");
+  if (ev.shake) board.classList.add("shake");
+  if (ev.firstDown) { const f = $("field"); f.classList.remove("fd"); void f.offsetWidth; f.classList.add("fd"); }
+}
+
+/* ---------- render ---------- */
+function setTeam(el, t, hasBall, prevScore) {
+  el.style.setProperty("--c", t.color);
+  el.querySelector(".name").textContent = t.abbr;
+  const img = el.querySelector("img");
+  if (t.logo) { if (img.getAttribute("src") !== t.logo) img.src = t.logo; img.classList.remove("hide"); }
+  else img.classList.add("hide");
+  el.querySelector(".poss").classList.toggle("on", hasBall);
+  const sc = el.querySelector(".score");
+  const pre = false;
+  sc.textContent = t.score;
+  if (prevScore !== undefined && prevScore !== t.score && t.score > prevScore) {
+    sc.classList.remove("pop"); void sc.offsetWidth; sc.classList.add("pop");
+  }
+}
+
+function yardX(c) {
+  const m = /([A-Za-z]{2,4})\s+(\d+)/.exec(c.posText || "");
+  if (m) {
+    const n = +m[2];
+    return m[1].toUpperCase() === c.away.abbr.toUpperCase() ? n : 100 - n;
+  }
+  if (/^\s*50\s*$/.test(c.posText || "")) return 50;
+  return null;
+}
+
+function render(c) {
+  const live = c.state === "in";
+  setTeam($("tAway"), c.away, c.possId === c.away.id && live, prev ? prev.away.score : undefined);
+  setTeam($("tHome"), c.home, c.possId === c.home.id && live, prev ? prev.home.score : undefined);
+
+  let clock, status;
+  if (live) {
+    clock = c.clock; status = "Q" + c.period;
+    if (c.name === "STATUS_HALFTIME") { clock = "HALF"; status = "Halftime"; }
+  } else if (c.state === "post") { clock = "FINAL"; status = ""; }
+  else {
+    const d = new Date(c.date);
+    clock = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    status = d.toLocaleDateString([], { weekday: "short" });
+  }
+  $("clock").textContent = clock; $("status").textContent = status;
+  $("info").classList.toggle("live", live);
+
+  // down, distance, field
+  const x = yardX(c);
+  const showSit = live && c.ddText && x !== null && c.possId;
+  $("sit").classList.toggle("hide", !showSit);
+  $("field").classList.toggle("hide", !showSit);
+  $("field").classList.toggle("rz", !!(showSit && c.red));
+  $("sit").classList.toggle("red", !!(showSit && c.red));
+  if (showSit) {
+    const ddEl = $("dd");
+    if (ddEl.textContent !== c.ddText) { ddEl.textContent = c.ddText; ddEl.classList.remove("bump"); void ddEl.offsetWidth; ddEl.classList.add("bump"); }
+    $("loc").textContent = "Ball on " + c.posText;
+    $("ezA").textContent = c.away.abbr; $("ezA").style.setProperty("--c", c.away.color);
+    $("ezH").textContent = c.home.abbr; $("ezH").style.setProperty("--c", c.home.color);
+    const dir = c.possId === c.away.id ? 1 : -1;
+    const ltg = Math.max(0, Math.min(100, x + dir * (c.dist || 0)));
+    const pos = v => 6 + v * 0.88;
+    $("ball").style.left = pos(x) + "%";
+    $("ltg").style.left = pos(ltg) + "%";
+    $("gain").style.left = pos(Math.min(x, ltg)) + "%";
+    $("gain").style.width = Math.abs(pos(ltg) - pos(x)) + "%";
+  }
+
+  // last play ticker
+  const pl = $("play");
+  if (c.play && c.play.text && live) {
+    pl.classList.remove("hide");
+    if (pl.textContent !== c.play.text) { pl.textContent = c.play.text; pl.classList.remove("swap"); void pl.offsetWidth; pl.classList.add("swap"); }
+  } else pl.classList.add("hide");
+}
+
+function handle(c) {
+  const ev = detectEvent(prev, c);
+  render(c);
+  if (ev) showBanner(ev);
+  prev = c;
+}
+
+/* ---------- data ---------- */
+async function poll() {
+  try {
+    const res = await fetch(API, { cache: "no-store" });
+    const data = await res.json();
+    const events = data.events || [];
+    if (!events.length) return;
+    const game = TEAM
+      ? events.find(e => e.competitions[0].competitors.some(c => c.team.abbreviation.toUpperCase() === TEAM))
+      : events.find(e => e.status.type.state === "in") || events[0];
+    if (game) handle(normalize(game));
+  } catch (err) { console.error(err); }
+}
+
+if (DEMO) {
+  const step = () => {
+    if (demoIdx >= DEMO_STEPS.length) { demoIdx = 0; prev = null; }
+    handle(DEMO_STEPS[demoIdx++]);
+  };
+  step();
+  setInterval(step, 4800);
+} else {
+  poll();
+  setInterval(poll, 5000);
+}
+
+// field yard lines
+(() => {
+  const f = $("field");
+  for (let i = 1; i < 10; i++) {
+    const t = document.createElement("div");
+    t.className = "tick" + (i === 5 ? " mid" : "");
+    t.style.left = (6 + i * 8.8) + "%";
+    f.insertBefore(t, f.querySelector(".gain"));
+  }
+})();
+</script>
+</body>
+</html>
